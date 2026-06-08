@@ -1,0 +1,40 @@
+# IDM lab RBAC policies — maps FreeIPA groups (via ldapOrg) to RHDH roles.
+# Format: https://docs.redhat.com/en/documentation/red_hat_developer_hub/1.9/html/authorization_in_red_hat_developer_hub/manage-authorizations-by-using-external-files_authorization-in-rhdh
+
+# --- rhdh-admin (group: rhdh-admins → alice) ---
+p, role:default/rhdh-admin, catalog-entity, read, allow
+p, role:default/rhdh-admin, catalog-entity, create, allow
+p, role:default/rhdh-admin, catalog-entity, update, allow
+p, role:default/rhdh-admin, catalog-entity, delete, allow
+p, role:default/rhdh-admin, catalog.entity.create, create, allow
+p, role:default/rhdh-admin, catalog.entity.delete, delete, allow
+p, role:default/rhdh-admin, catalog.location.read, read, allow
+p, role:default/rhdh-admin, catalog.location.create, create, allow
+p, role:default/rhdh-admin, catalog.location.delete, delete, allow
+p, role:default/rhdh-admin, scaffolder-template, read, allow
+p, role:default/rhdh-admin, scaffolder-action, use, allow
+p, role:default/rhdh-admin, scaffolder.task.create, create, allow
+p, role:default/rhdh-admin, scaffolder.task.read, read, allow
+p, role:default/rhdh-admin, scaffolder.task.cancel, cancel, allow
+p, role:default/rhdh-admin, policy-entity, create, allow
+p, role:default/rhdh-admin, policy-entity, read, allow
+p, role:default/rhdh-admin, policy-entity, update, allow
+p, role:default/rhdh-admin, policy-entity, delete, allow
+
+# --- rhdh-developer (group: rhdh-developers → bob) ---
+p, role:default/rhdh-developer, catalog-entity, read, allow
+p, role:default/rhdh-developer, catalog.entity.create, create, allow
+p, role:default/rhdh-developer, catalog.location.read, read, allow
+p, role:default/rhdh-developer, scaffolder-template, read, allow
+p, role:default/rhdh-developer, scaffolder-action, use, allow
+p, role:default/rhdh-developer, scaffolder.task.create, create, allow
+p, role:default/rhdh-developer, scaffolder.task.read, read, allow
+
+# --- rhdh-viewer (group: rhdh-viewers → carol) — read-only ---
+p, role:default/rhdh-viewer, catalog-entity, read, allow
+p, role:default/rhdh-viewer, scaffolder-template, read, allow
+
+# --- group → role bindings (ldapOrg groups in catalog) ---
+g, group:default/rhdh-admins, role:default/rhdh-admin
+g, group:default/rhdh-developers, role:default/rhdh-developer
+g, group:default/rhdh-viewers, role:default/rhdh-viewer

@@ -1,0 +1,22 @@
+# IDM lab auth wiring for RHDH (PR3).
+# Copy to app-config.idm-lab.yaml via ./idm-lab/scripts/enable-rhdh-auth.sh
+#
+# Hybrid model: OIDC login via Keycloak + ldapOrg provisioning from FreeIPA.
+
+auth:
+  environment: production
+  session:
+    secret: ${SESSION_SECRET}
+  providers:
+    oidc:
+      production:
+        metadataUrl: ${KEYCLOAK_METADATA_URL}
+        clientId: ${AUTH_OIDC_CLIENT_ID}
+        clientSecret: ${AUTH_OIDC_CLIENT_SECRET}
+        prompt: auto
+        signIn:
+          resolvers:
+            - resolver: oidcLdapUuidMatchingAnnotation
+              ldapUuidKey: ldap_uuid
+
+signInPage: oidc

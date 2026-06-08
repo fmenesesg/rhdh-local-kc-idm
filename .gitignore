@@ -35,5 +35,14 @@ compose.override.yaml*
 # Generated during local development
 generated/
 
+# Agent tooling (SDD skill registry)
+.atl/
+
+# IDM lab local data and secrets
+/idm-lab/.env
+/idm-lab/freeipa/data/
+/idm-lab/keycloak/postgres-data/
+/idm-lab/configs/app-config.idm-lab.yaml
+
 **/.DS_Store
 .idea

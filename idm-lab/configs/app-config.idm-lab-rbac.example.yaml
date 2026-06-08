@@ -1,0 +1,18 @@
+# RBAC overlay for idm-lab (Phase 5).
+# Merged into app-config.idm-lab.yaml by ./idm-lab/scripts/enable-rhdh-rbac.sh
+#
+# Requires OIDC + ldapOrg (enable-rhdh-auth.sh) so catalog groups exist.
+
+permission:
+  enabled: true
+  rbac:
+    policies-csv-file: /opt/app-root/src/idm-lab/configs/rbac-policies.csv
+    policyFileReload: true
+    admin:
+      users:
+        - name: user:default/alice
+        - name: group:default/rhdh-admins
+    pluginsWithPermission:
+      - catalog
+      - scaffolder
+      - permission

@@ -1,0 +1,34 @@
+# RHDH + IDM lab network integration (PR3).
+#
+# Usage (from repo root, idm-lab stack must already be running):
+#   podman compose -f compose.yaml -f idm-lab/compose.yaml -f idm-lab/compose.rhdh-integration.yaml --env-file idm-lab/.env up -d
+#
+# Does not change default `compose.yaml` when this overlay is omitted.
+
+services:
+  rhdh:
+    networks:
+      - default
+      - idm-lab
+    extra_hosts:
+      - "ipa.lab.local:172.28.0.10"
+      - "keycloak.lab.local:172.28.0.20"
+    volumes:
+      - ./idm-lab/configs:/opt/app-root/src/idm-lab/configs:Z
+    env_file:
+      - path: idm-lab/.env
+        required: false
+
+  install-dynamic-plugins:
+    networks:
+      - default
+      - idm-lab
+    volumes:
+      - ./idm-lab/configs:/opt/app-root/src/idm-lab/configs:Z
+
+networks:
+  default:
+    driver: bridge
+  idm-lab:
+    external: true
+    name: ${IDM_LAB_NETWORK:-idm-lab_idm-lab}

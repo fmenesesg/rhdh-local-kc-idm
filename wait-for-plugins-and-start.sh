@@ -17,6 +17,7 @@ PATCHED_APP_CONFIG="generated/app-config.patched.yaml"
 
 USER_APP_CONFIG="configs/app-config/app-config.local.yaml"
 LIGHTSPEED_APP_CONFIG="developer-lightspeed/configs/app-config/app-config.lightspeed.local.yaml"
+IDM_LAB_APP_CONFIG="idm-lab/configs/app-config.idm-lab.yaml"
 LEGACY_USER_APP_CONFIG="configs/app-config.local.yaml"
 
 USERS_OVERRIDE="configs/catalog-entities/users.override.yaml"
@@ -49,6 +50,11 @@ fi
 if [ -f "$LIGHTSPEED_APP_CONFIG" ]; then
   echo "Using lightspeed config: $LIGHTSPEED_APP_CONFIG"
   EXTRA_CONFIGS="$EXTRA_CONFIGS $LIGHTSPEED_APP_CONFIG"
+fi
+
+if [ -f "$IDM_LAB_APP_CONFIG" ]; then
+  echo "Using idm-lab config: $IDM_LAB_APP_CONFIG"
+  EXTRA_CONFIGS="$EXTRA_CONFIGS $IDM_LAB_APP_CONFIG"
 fi
 
 EXTRA_CLI_ARGS=""

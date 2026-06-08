@@ -1,0 +1,27 @@
+# LDAP catalog plugin override for IDM lab (PR3).
+# enable-rhdh-auth.sh adds this pluginConfig block to dynamic-plugins.override.yaml.
+# ldapOrg lives in pluginConfig (not app-config) to override the plugin default array schema.
+
+plugins:
+  - package: ./dynamic-plugins/dist/backstage-plugin-catalog-backend-module-ldap-dynamic
+    disabled: false
+    pluginConfig:
+      catalog:
+        providers:
+          ldapOrg:
+            default:
+              target: ${LDAP_TARGET_URL}
+              bind:
+                dn: ${LDAP_BIND_DN}
+                secret: ${LDAP_BIND_SECRET}
+              users:
+                dn: ${LDAP_USERS_DN}
+                options:
+                  filter: (uid=*)
+              groups:
+                dn: ${LDAP_GROUPS_DN}
+              vendor:
+                uuidAttributeName: ipaUniqueID
+              schedule:
+                frequency: PT5M
+                timeout: PT3M
