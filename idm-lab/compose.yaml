@@ -1,0 +1,127 @@
+# IDM Lab — FreeIPA (Red Hat IDM stand-in) + Keycloak (RHBK stand-in)
+#
+# Standalone overlay for local identity testing. Not used by default RHDH Local CI.
+#
+# Quick start (full idm-lab stack):
+#   mkdir -p idm-lab/freeipa/data idm-lab/keycloak/postgres-data
+#   cp idm-lab/.env.example idm-lab/.env
+#   ./idm-lab/scripts/up-and-bootstrap.sh
+#
+# Verify:
+#   ./idm-lab/scripts/verify-demo-data.sh
+#   ./idm-lab/scripts/verify-keycloak.sh
+#
+# Reset:
+#   ./idm-lab/scripts/reset-idm-lab.sh
+#
+# Full stack (later PR):
+#   podman compose -f compose.yaml -f idm-lab/compose.yaml -f idm-lab/compose.rhdh-integration.yaml up -d
+
+services:
+  freeipa:
+    container_name: idm-lab-freeipa
+    image: ${FREEIPA_IMAGE:-freeipa/freeipa-server:fedora-43}
+    hostname: ipa.lab.local
+    read_only: true
+    extra_hosts:
+      # Must not resolve to 127.0.0.1 — FreeIPA rejects loopback (UnsafeIPAddress)
+      - "ipa.lab.local:172.28.0.10"
+    environment:
+      PASSWORD: ${IPA_ADMIN_PASSWORD:-Secret123}
+      IPA_SERVER_INSTALL_OPTS: "-U --realm=LAB.LOCAL --domain=lab.local --ip-address=172.28.0.10 --no-ntp"
+    volumes:
+      # :Z for SELinux; avoid :U — it re-chowns /data on every start and breaks dirsrv (UID 389).
+      - ./freeipa/data:/data:Z
+      - ./scripts:/scripts:ro,Z
+      # Override host /etc/hosts (127.0.0.1 ipa.lab.local breaks FreeIPA install).
+      - ./freeipa/container-hosts:/etc/hosts:ro,Z
+      # Apache lab overrides — mounted under /scripts (httpd conf.d may not exist on first boot).
+      - ./freeipa/ipa-rewrite-lab.conf:/scripts/lab/ipa-rewrite.conf:ro,Z
+      - ./freeipa/ipa-lab-headers.conf:/scripts/lab/zz-ipa-lab-headers.conf:ro,Z
+    networks:
+      idm-lab:
+        ipv4_address: 172.28.0.10
+    ports:
+      # Rootless Podman cannot bind host ports <1024; Apache rewrite rules use :8080/:8443.
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8443:443"
+      - "127.0.0.1:8389:389"
+    tmpfs:
+      - /run
+      - /tmp
+    healthcheck:
+      # Do not use plain LDAP — dirsrv responds mid-install and triggers bootstrap too early.
+      test: ["CMD-SHELL", "ipactl status 2>/dev/null | grep -q 'Directory Service: RUNNING' && ipactl status 2>/dev/null | grep -q 'krb5kdc Service: RUNNING' && ipactl status 2>/dev/null | grep -q 'httpd Service: RUNNING'"]
+      interval: 30s
+      timeout: 15s
+      retries: 40
+      start_period: 900s
+
+  postgres:
+    container_name: idm-lab-postgres
+    image: ${POSTGRES_IMAGE:-docker.io/library/postgres:16-alpine}
+    environment:
+      POSTGRES_DB: ${KEYCLOAK_DB_NAME:-keycloak}
+      POSTGRES_USER: ${KEYCLOAK_DB_USER:-keycloak}
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+    volumes:
+      - ./keycloak/postgres-data:/var/lib/postgresql/data:Z
+    networks:
+      idm-lab:
+        ipv4_address: 172.28.0.21
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KEYCLOAK_DB_USER:-keycloak} -d ${KEYCLOAK_DB_NAME:-keycloak}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  keycloak:
+    container_name: idm-lab-keycloak
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.0}
+    command: ["start-dev"]
+    hostname: keycloak.lab.local
+    extra_hosts:
+      - "ipa.lab.local:172.28.0.10"
+      - "keycloak.lab.local:172.28.0.20"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${KEYCLOAK_DB_NAME:-keycloak}
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:-keycloak}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # Frontend (browser) URLs use :8180; backchannel (RHDH token exchange) stays on :8080.
+      KC_HOSTNAME: http://${KEYCLOAK_HOST:-keycloak.lab.local}:${KEYCLOAK_PORT:-8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+    depends_on:
+      postgres:
+        condition: service_healthy
+      freeipa:
+        condition: service_healthy
+    volumes:
+      - ./scripts:/scripts:ro,Z
+    networks:
+      idm-lab:
+        ipv4_address: 172.28.0.20
+    ports:
+      # FreeIPA publishes host :8080; Keycloak uses :8180.
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+
+networks:
+  idm-lab:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

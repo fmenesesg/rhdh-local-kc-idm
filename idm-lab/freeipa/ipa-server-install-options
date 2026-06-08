@@ -1,0 +1,5 @@
+-U
+--realm=LAB.LOCAL
+--domain=lab.local
+--ip-address=172.28.0.10
+--no-ntp
