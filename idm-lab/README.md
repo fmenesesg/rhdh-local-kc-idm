@@ -196,6 +196,8 @@ Port **8180** is used because FreeIPA already publishes HTTP on host **8080**.
 
 Keycloak hostname v2 (`KC_HOSTNAME` + `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`) advertises **:8180** for browser login URLs and **:8080** for backchannel token/JWKS calls from RHDH on the Docker network. Without this split, OIDC popups redirect to `:8080` and hit FreeIPA instead of Keycloak.
 
+The `keycloak-frontchannel-proxy` sidecar (socat) forwards **:8180 → :8080** on the Docker network so RHDH can reach OIDC logout/revocation URLs (`revocation_endpoint` uses the frontchannel port). Host browser access still uses `127.0.0.1:8180` → container `:8080`.
+
 `KEYCLOAK_METADATA_URL` uses `keycloak.lab.local:8080` (RHDH joins the idm-lab network via `compose.rhdh-integration.yaml`).
 
 LDAP federation settings (FreeIPA / RHDS vendor): (Docker bridge IP — Keycloak Java LDAP fails with `ipa.lab.local`)
@@ -215,8 +217,10 @@ Default `compose.yaml` is unchanged — integration is opt-in.
 ```bash
 ./idm-lab/scripts/up-and-bootstrap.sh      # PR1+PR2
 ./idm-lab/scripts/enable-rhdh-auth.sh      # copy configs + plugins
+./idm-lab/scripts/enable-rhdh-rbac.sh      # optional: RBAC policies + UI
 ./idm-lab/scripts/up-with-rhdh.sh          # start RHDH on idm-lab network
 ./idm-lab/scripts/verify-rhdh-auth.sh
+./idm-lab/scripts/verify-rhdh-rbac.sh      # if RBAC enabled
 ```
 
 `/etc/hosts`: `127.0.0.1 ipa.lab.local keycloak.lab.local`
@@ -226,10 +230,23 @@ Manual test: http://localhost:7007 → Sign in with OIDC → `alice` / `Secret12
 | File | Purpose |
 |------|---------|
 | `idm-lab/configs/app-config.idm-lab.example.yaml` | OIDC auth + sign-in resolver |
+| `idm-lab/configs/app-config.idm-lab-rbac.example.yaml` | RBAC `permission` block |
+| `idm-lab/configs/rbac-policies.csv` | Casbin CSV: groups → roles → permissions |
 | `idm-lab/configs/dynamic-plugins.idm-lab.yaml` | LDAP plugin `pluginConfig` template |
+| `idm-lab/configs/dynamic-plugins.rbac.idm-lab.yaml` | RBAC frontend plugin wiring |
 | `idm-lab/compose.rhdh-integration.yaml` | RHDH ↔ idm-lab network |
 
 `KEYCLOAK_METADATA_URL` uses `keycloak.lab.local:8080` (RHDH joins the idm-lab network via `compose.rhdh-integration.yaml`).
+
+## PR4: RHDH RBAC (group → role policies)
+
+Maps ldapOrg groups to RBAC roles via CSV (`rbac-policies.csv`):
+
+- `rhdh-admins` → full catalog + scaffolder + RBAC admin UI
+- `rhdh-developers` → read/create catalog + scaffolder
+- `rhdh-viewers` → read-only
+
+RBAC backend is bundled in the RHDH image; enable the frontend plugin via `enable-rhdh-rbac.sh`.
 
 ## Roadmap
 
@@ -238,5 +255,4 @@ Manual test: http://localhost:7007 → Sign in with OIDC → `alice` / `Secret12
 | PR1 | FreeIPA + bootstrap (this document) |
 | PR2 | Keycloak + LDAP federation |
 | PR3 | RHDH OIDC + ldapOrg wiring + full docs (this document) |
-
-RBAC is deferred to a later phase.
+| PR4 | RBAC policies + verification (this document) |

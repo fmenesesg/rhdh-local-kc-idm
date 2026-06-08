@@ -20,6 +20,18 @@ curl -sf "${RHDH_URL}/healthcheck" >/dev/null
 echo "Checking OIDC metadata..."
 curl -sf "${KEYCLOAK_BASE}/realms/${REALM}/.well-known/openid-configuration" | grep -q '"issuer"'
 
+echo "Checking Keycloak frontchannel :8180 from RHDH network (logout/revoke)..."
+if podman ps --format '{{.Names}}' 2>/dev/null | grep -q '^rhdh$'; then
+  podman exec rhdh sh -c \
+    'curl -sf --connect-timeout 3 http://keycloak.lab.local:8180/realms/rhdh-lab/.well-known/openid-configuration >/dev/null' \
+    || {
+      echo "ERROR: RHDH cannot reach keycloak.lab.local:8180 (OIDC logout/revoke will fail)." >&2
+      echo "Ensure idm-lab-keycloak-frontchannel-proxy is running (see idm-lab/compose.yaml)." >&2
+      exit 1
+    }
+  echo "  keycloak.lab.local:8180 reachable from RHDH container"
+fi
+
 echo "Checking ldapOrg synced users in catalog..."
 for attempt in $(seq 1 24); do
   USERS="$(

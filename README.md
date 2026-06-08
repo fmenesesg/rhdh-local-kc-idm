@@ -80,7 +80,7 @@ If you would like to change your RHDH-Local setup, or add additional features or
 4. [PostgreSQL Guide](docs/rhdh-local-guide/postgresql-guide.md) - using PostgreSQL instead of an in-memory database
 5. [Orchestrator Workflow Guide](./orchestrator/README.md) - using Orchestrator with RHDH to develop workflows.
 6. [Developer Lightspeed Guide](./developer-lightspeed/README.md) - using Developer Lightspeed in RHDH Local.
-7. [IDM Lab Demo](./idm-lab/DEMO.md) - local FreeIPA + Keycloak stack to test RHDH authentication (OIDC + LDAP catalog) without production infrastructure.
+7. [IDM Lab Demo](./idm-lab/DEMO.md) - local FreeIPA + Keycloak stack to test RHDH authentication (OIDC + LDAP catalog + RBAC) without production infrastructure.
 
 ## Contributing and reporting issues
 

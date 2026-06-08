@@ -49,3 +49,7 @@ for _ in $(seq 1 60); do
 done
 
 "${ROOT}/scripts/verify-rhdh-auth.sh"
+
+if grep -q "^permission:" "${ROOT}/configs/app-config.idm-lab.yaml" 2>/dev/null; then
+  "${ROOT}/scripts/verify-rhdh-rbac.sh"
+fi

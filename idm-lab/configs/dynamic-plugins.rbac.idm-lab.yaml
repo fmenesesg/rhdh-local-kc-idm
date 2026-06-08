@@ -1,0 +1,24 @@
+# RBAC frontend plugin for IDM lab (Phase 5).
+# enable-rhdh-rbac.sh adds this block to dynamic-plugins.override.yaml.
+
+plugins:
+  - package: ./dynamic-plugins/dist/backstage-community-plugin-rbac
+    disabled: false
+    pluginConfig:
+      dynamicPlugins:
+        frontend:
+          backstage-community.plugin-rbac:
+            mountPoints:
+              - mountPoint: admin.page.rbac/cards
+                module: RbacPlugin
+                importName: RbacPage
+                config:
+                  layout:
+                    gridColumn: "1 / -1"
+                    width: 100vw
+                  props:
+                    useHeader: false
+            dynamicRoutes:
+              - path: /admin/rbac
+                module: RbacPlugin
+                importName: RbacPage

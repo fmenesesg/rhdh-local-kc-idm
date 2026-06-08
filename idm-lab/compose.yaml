@@ -119,6 +119,20 @@ services:
       retries: 20
       start_period: 90s
 
+  # OIDC frontchannel URLs (logout/revoke) use :8180 in metadata; Keycloak listens on :8080
+  # inside the container. Host maps 8180→8080 for browsers, but RHDH on the Docker network
+  # reaches keycloak.lab.local:8180 directly — this sidecar forwards 8180→8080 in-network.
+  keycloak-frontchannel-proxy:
+    container_name: idm-lab-keycloak-frontchannel-proxy
+    image: ${SOCAT_IMAGE:-docker.io/alpine/socat:1.0.5}
+    network_mode: "service:keycloak"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    command:
+      - TCP-LISTEN:8180,fork,reuseaddr
+      - TCP:127.0.0.1:8080
+
 networks:
   idm-lab:
     driver: bridge

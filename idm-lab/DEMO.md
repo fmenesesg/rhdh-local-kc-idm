@@ -1,16 +1,27 @@
-# Demo: Autenticación RHDH con Red Hat IDM + RHBK (local)
+# Demo: Autenticación y RBAC en RHDH con Red Hat IDM + RHBK (local)
 
-Esta demo reproduce **localmente** el patrón de autenticación híbrido que se usa en producción con **Red Hat Identity Management (IDM / FreeIPA)** y **Red Hat Build of Keycloak (RHBK)**.
+Esta demo reproduce **localmente** el patrón híbrido de **autenticación y autorización** que se usa en producción con **Red Hat Identity Management (IDM / FreeIPA)** y **Red Hat Build of Keycloak (RHBK)**.
 
-El objetivo es validar, sin infraestructura real, que un usuario puede:
+El objetivo es validar, sin infraestructura real, el flujo completo:
 
 1. **Iniciar sesión** en Red Hat Developer Hub (RHDH) vía OIDC (Keycloak).
 2. **Ser reconocido** en el catálogo gracias al matching UUID entre el token OIDC y las entidades LDAP.
-3. **Ver sus grupos** sincronizados desde IDM (base para RBAC en una fase posterior).
+3. **Heredar grupos** sincronizados desde IDM (`ldapOrg`) y **aplicar RBAC** (roles → permisos).
+4. **Cerrar sesión** correctamente (revocación OIDC) y cambiar de usuario demo.
 
 > **Nota:** Esta demo es solo para desarrollo y pruebas. No sustituye un despliegue productivo de IDM, RHBK ni RHDH.
 
 Documentación operativa (troubleshooting, reset, rootless Podman): [`idm-lab/README.md`](./README.md).
+
+### Estado del lab
+
+| Capacidad | Script de verificación | Estado |
+|-----------|------------------------|--------|
+| FreeIPA + usuarios/grupos demo | `verify-demo-data.sh` | ✅ |
+| Keycloak + federación LDAP | `verify-keycloak.sh` | ✅ |
+| RHDH OIDC + ldapOrg | `verify-rhdh-auth.sh` | ✅ |
+| RBAC (grupos → roles → permisos) | `verify-rhdh-rbac.sh` | ✅ |
+| Logout OIDC (revoke en `:8180`) | manual + check en `verify-rhdh-auth.sh` | ✅ |
 
 ---
 
@@ -20,8 +31,9 @@ Documentación operativa (troubleshooting, reset, rootless Podman): [`idm-lab/RE
 |------------------|----------------------|----------------|
 | **FreeIPA** (`freeipa/freeipa-server`) | Red Hat IDM | Directorio LDAP/Kerberos; usuarios, grupos y `ipaUniqueID` |
 | **Keycloak** (`quay.io/keycloak/keycloak`) | RHBK | IdP OIDC; federación LDAP hacia FreeIPA |
+| **keycloak-frontchannel-proxy** (socat) | — | Reenvía `:8180` → `:8080` en red Docker (logout/revoke OIDC) |
 | **PostgreSQL** | Base de datos de RHBK | Persistencia del realm Keycloak |
-| **RHDH** (`rhdh-local`) | Red Hat Developer Hub | Portal; login OIDC + catálogo `ldapOrg` |
+| **RHDH** (`rhdh-local`) | Red Hat Developer Hub | Portal; OIDC + catálogo `ldapOrg` + RBAC |
 
 ### Modelo híbrido (decisión de diseño)
 
@@ -32,7 +44,7 @@ RHDH 1.9 **separa autenticación y aprovisionamiento**:
 | **Login** | OIDC (`auth.providers.oidc`) | Keycloak → realm `rhdh-lab` |
 | **Catálogo** | `ldapOrg` (plugin LDAP dinámico) | FreeIPA directo (`ipaUniqueID`) |
 | **Matching** | `oidcLdapUuidMatchingAnnotation` | Claim `ldap_uuid` ↔ anotación `backstage.io/ldap-uuid` |
-| **Autorización (RBAC)** | *Fuera de alcance en esta demo* | Fase futura |
+| **Autorización (RBAC)** | Plugin RBAC + CSV (`permission.enabled`) | Grupos IDM → roles → permisos catálogo/scaffolder |
 
 ---
 
@@ -54,17 +66,20 @@ flowchart TB
     subgraph IDMLab["Red idm-lab (172.28.0.0/24)"]
         IPA["FreeIPA<br/>ipa.lab.local<br/>172.28.0.10<br/>LDAP :389 / UI :8443"]
         KC["Keycloak<br/>keycloak.lab.local<br/>172.28.0.20<br/>HTTP :8080"]
+        Proxy["frontchannel-proxy<br/>:8180 → :8080"]
         PG["PostgreSQL<br/>172.28.0.21"]
     end
 
     Browser -->|"http://localhost:7007"| RHDH
-    Browser -->|"UI admin / login<br/>:8180 → KC:8080"| KC
+    Browser -->|"UI admin / login<br/>host :8180 → KC:8080"| KC
     Browser -->|"UI IDM<br/>:8443 → IPA:443"| IPA
 
     RHDH ---|"compose.rhdh-integration.yaml"| IDMLab
-    Plugins -.->|"instala plugin LDAP"| RHDH
+    Plugins -.->|"instala plugins LDAP + RBAC"| RHDH
 
-    RHDH -->|"OIDC metadata + tokens<br/>keycloak.lab.local:8080"| KC
+    RHDH -->|"OIDC tokens/JWKS<br/>keycloak.lab.local:8080"| KC
+    RHDH -->|"OIDC logout/revoke<br/>keycloak.lab.local:8180"| Proxy
+    Proxy --> KC
     RHDH -->|"ldapOrg sync<br/>ldap://172.28.0.10:389"| IPA
 
     KC -->|"LDAP federation<br/>ldap://172.28.0.10:389"| IPA
@@ -149,29 +164,53 @@ sequenceDiagram
 
 Si el UUID del token no coincide con ningún usuario del catálogo, el login falla aunque las credenciales sean correctas en Keycloak. Por eso **ldapOrg debe estar sincronizado antes**.
 
-### 3. Autorización (RBAC) — fase futura
+### 3. Autorización (RBAC)
 
-En producción, el plugin **RBAC** de RHDH mapea roles a grupos del catálogo (`rhdh-admins`, `rhdh-developers`, …) y evalúa permisos en cada acción.
+El plugin **RBAC** de RHDH mapea roles a grupos del catálogo (`rhdh-admins`, `rhdh-developers`, `rhdh-viewers`) y evalúa permisos en cada acción.
 
 ```mermaid
 flowchart LR
-    subgraph Hoy["Esta demo (PR1–PR3)"]
-        A1["Login OIDC ✅"]
-        A2["Catálogo ldapOrg ✅"]
-        A3["Grupos en spec.memberOf ✅"]
+    subgraph IDM["FreeIPA / ldapOrg"]
+        G1["group: rhdh-admins"]
+        G2["group: rhdh-developers"]
+        G3["group: rhdh-viewers"]
     end
 
-    subgraph Futuro["Fase 5 (pendiente)"]
-        B1["Plugin RBAC"]
-        B2["Políticas por rol"]
-        B3["permission.enabled: true"]
+    subgraph RBAC["RHDH RBAC (CSV)"]
+        R1["role: rhdh-admin"]
+        R2["role: rhdh-developer"]
+        R3["role: rhdh-viewer"]
     end
 
-    A3 -.->|"grupos listos<br/>para mapear"| B1
-    B1 --> B2 --> B3
+    subgraph Perm["Permisos"]
+        P1["catalog read/create"]
+        P2["scaffolder tasks"]
+    end
+
+    G1 --> R1
+    G2 --> R2
+    G3 --> R3
+    R1 --> P1
+    R2 --> P1
+    R3 -->|"solo read"| P1
+    R1 & R2 --> P2
 ```
 
-En esta demo, `permission.enabled` permanece en `false`; los grupos se sincronizan pero **no se aplican políticas de acceso**.
+Políticas en `idm-lab/configs/rbac-policies.csv`:
+
+| Grupo IDM | Usuario demo | Rol RHDH | Permisos |
+|-----------|--------------|----------|----------|
+| `rhdh-admins` | alice | `rhdh-admin` | Catálogo completo + scaffolder + administración RBAC |
+| `rhdh-developers` | bob | `rhdh-developer` | Lectura + registro en catálogo + scaffolder |
+| `rhdh-viewers` | carol | `rhdh-viewer` | Solo lectura |
+
+Habilitación: `./idm-lab/scripts/enable-rhdh-rbac.sh` (requiere auth habilitado).
+
+### 4. Logout OIDC
+
+Al cerrar sesión, RHDH revoca el refresh token en Keycloak (`revocation_endpoint`, puerto **8180** en metadatos). El sidecar `keycloak-frontchannel-proxy` expone ese puerto dentro de la red Docker para que el backend de RHDH no reciba `ECONNREFUSED`.
+
+Flujo manual: **Settings → Sign out** → vuelve a la pantalla de login → inicia sesión con otro usuario demo (`bob`, `carol`).
 
 ---
 
@@ -192,6 +231,8 @@ Grupos: `rhdh-admins`, `rhdh-developers`, `rhdh-viewers`.
 ---
 
 ## Cómo ejecutar la demo (paso a paso)
+
+Recorrido completo verificado en RHDH 1.9 + Podman rootless.
 
 ### Prerrequisitos
 
@@ -216,13 +257,15 @@ Verifica:
 ./idm-lab/scripts/verify-keycloak.sh
 ```
 
-### Paso 2 — Habilitar auth en RHDH
-
-Copia configs, habilita el plugin LDAP dinámico y exporta variables al `.env` del repo:
+### Paso 2 — Habilitar auth y RBAC en RHDH
 
 ```bash
 ./idm-lab/scripts/enable-rhdh-auth.sh
+./idm-lab/scripts/enable-rhdh-rbac.sh
 ```
+
+- **Auth:** OIDC + plugin LDAP (`ldapOrg`) + matching UUID.
+- **RBAC:** `permission.enabled`, `rbac-policies.csv`, UI en `/admin/rbac`.
 
 ### Paso 3 — Levantar RHDH integrado con el lab
 
@@ -232,44 +275,76 @@ Copia configs, habilita el plugin LDAP dinámico y exporta variables al `.env` d
 
 Este script:
 
-1. Asegura que idm-lab está arriba.
+1. Asegura que idm-lab está arriba (incluye `keycloak-frontchannel-proxy`).
 2. Recrea RHDH en la red `idm-lab` (`compose.rhdh-integration.yaml`).
-3. Reinstala plugins dinámicos (incluye LDAP catalog).
-4. Ejecuta `verify-rhdh-auth.sh`.
+3. Reinstala plugins dinámicos (LDAP catalog + RBAC).
+4. Ejecuta `verify-rhdh-auth.sh` y `verify-rhdh-rbac.sh`.
 
 ### Paso 4 — Prueba manual en el navegador
 
-1. Abre http://localhost:7007
-2. **Sign in with OIDC**
-3. Login en Keycloak: `alice` / `Secret123`
-4. Deberías volver a RHDH autenticada como `alice`
+**Administradora (alice)**
 
-### Paso 5 — Verificación automatizada (opcional)
+1. Abre http://localhost:7007 → **Sign in with OIDC** → `alice` / `Secret123`
+2. Comprueba identidad en Settings y acceso a **Administration → RBAC** (`/admin/rbac`)
+3. **Sign out** (Settings) — debe completar sin error 500
+
+**Desarrollador (bob)**
+
+1. Login OIDC como `bob` / `Secret123`
+2. Catálogo y scaffolder accesibles; puede registrar componentes
+
+**Visor (carol)**
+
+1. Login OIDC como `carol` / `Secret123`
+2. Catálogo legible; **Catalog Import** / registro restringido (solo lectura)
+
+### Paso 5 — Verificación automatizada
 
 ```bash
 ./idm-lab/scripts/verify-rhdh-auth.sh
+./idm-lab/scripts/verify-rhdh-rbac.sh
 ```
 
-Comprueba:
+Comprueba auth:
 
 - Health de RHDH
 - Metadata OIDC de Keycloak
+- `keycloak.lab.local:8180` alcanzable desde RHDH (logout/revoke)
 - Usuarios `alice`, `bob`, `carol` en el catálogo
 - Anotación `backstage.io/ldap-uuid` en alice
 - Claim `ldap_uuid` en token OIDC (coincide con el catálogo)
 
----
+Comprueba RBAC:
+
+- Políticas CSV cargadas (`/api/permission/policies`)
+- Roles `rhdh-admin`, `rhdh-developer`, `rhdh-viewer`
+- Membresía ldapOrg en grupos demo
+- Matriz de permisos (`catalog.entity.create`: allow admin/dev, deny viewer)
+
+### Archivos clave
+
+| Archivo | Propósito |
+|---------|-----------|
+| `idm-lab/configs/app-config.idm-lab.example.yaml` | OIDC + resolver UUID |
+| `idm-lab/configs/app-config.idm-lab-rbac.example.yaml` | Bloque `permission.rbac` |
+| `idm-lab/configs/rbac-policies.csv` | Políticas Casbin (grupos → roles) |
+| `idm-lab/configs/dynamic-plugins.idm-lab.yaml` | Plugin LDAP `ldapOrg` |
+| `idm-lab/configs/dynamic-plugins.rbac.idm-lab.yaml` | Plugin frontend RBAC |
+| `idm-lab/compose.rhdh-integration.yaml` | Red compartida RHDH ↔ idm-lab |
 
 ## Escenarios que puedes demostrar
 
 | Escenario | Qué hacer | Qué observar |
 |-----------|-----------|--------------|
 | Login exitoso | OIDC como `alice` | Sesión activa; identidad vinculada al User del catálogo |
+| Logout + cambio de usuario | Sign out → login como `bob` o `carol` | Sin error 500; nueva sesión con permisos distintos |
 | Usuario sin catálogo | Crear user en Keycloak sin sync LDAP | Login falla por UUID mismatch |
-| Grupos IDM | API catálogo: `GET /api/catalog/entities/by-name/user/default/alice` | `spec.memberOf` incluye `rhdh-admins` |
+| Grupos IDM | API catálogo: `GET /api/catalog/entities/by-name/user/default/alice` | Relación `memberOf` → `rhdh-admins` |
 | Admin IDM | https://ipa.lab.local:8443/ipa/ui/ | Usuarios y grupos demo |
 | Admin Keycloak | http://keycloak.lab.local:8180/admin | Realm `rhdh-lab`, federación LDAP, client `rhdh-local` |
-| Token OIDC | `./idm-lab/scripts/verify-keycloak.sh` | Claim `ldap_uuid` presente |
+| RBAC developer | OIDC como `bob` | Catálogo + scaffolder; puede crear entidades |
+| RBAC viewer | OIDC como `carol` | Catálogo legible; registro/import restringido |
+| RBAC admin UI | OIDC como `alice` → `/admin/rbac` | Políticas y roles visibles |
 
 ---
 
@@ -301,6 +376,7 @@ podman compose \
 # Volver a empezar
 ./idm-lab/scripts/up-and-bootstrap.sh
 ./idm-lab/scripts/enable-rhdh-auth.sh
+./idm-lab/scripts/enable-rhdh-rbac.sh
 ./idm-lab/scripts/up-with-rhdh.sh
 ```
 
@@ -321,10 +397,10 @@ KC_HOSTNAME: http://keycloak.lab.local:8180
 KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
 ```
 
-Recrea Keycloak y reinicia RHDH:
+Recrea Keycloak (incluye el proxy frontchannel) y reinicia RHDH:
 
 ```bash
-podman compose -f idm-lab/compose.yaml --env-file idm-lab/.env up -d keycloak
+podman compose -f idm-lab/compose.yaml --env-file idm-lab/.env up -d keycloak keycloak-frontchannel-proxy
 podman rm -f rhdh && ./idm-lab/scripts/up-with-rhdh.sh
 ```
 
@@ -335,11 +411,30 @@ podman exec rhdh curl -sf http://keycloak.lab.local:8080/realms/rhdh-lab/.well-k
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['authorization_endpoint']); print(d['token_endpoint'])"
 ```
 
+### Logout OIDC devuelve 500 (`ECONNREFUSED` en `/api/auth/oidc/logout`)
+
+Al cerrar sesión, el backend de RHDH revoca el refresh token contra el `revocation_endpoint` de Keycloak, que en los metadatos OIDC usa el puerto **8180** (frontchannel). Desde la red Docker, Keycloak solo escucha en **8080**; el mapeo `8180:8080` del host no aplica a otros contenedores.
+
+**Síntoma:** `POST /api/auth/oidc/logout?env=production` → 500, `code: ECONNREFUSED`.
+
+**Solución:** el servicio `keycloak-frontchannel-proxy` (socat) en `compose.yaml` reenvía `:8180` → `:8080` dentro de la red idm-lab:
+
+```bash
+podman compose -f idm-lab/compose.yaml --env-file idm-lab/.env up -d keycloak keycloak-frontchannel-proxy
+```
+
+Verifica desde el contenedor RHDH:
+
+```bash
+podman exec rhdh curl -sf http://keycloak.lab.local:8180/realms/rhdh-lab/.well-known/openid-configuration | head -c 60
+```
+
 ---
 
 ## Referencias
 
 - [Authentication in Red Hat Developer Hub 1.9](https://docs.redhat.com/en/documentation/red_hat_developer_hub/1.9/html/authentication_in_red_hat_developer_hub/) — modelo auth + provisioning
+- [Authorization in Red Hat Developer Hub 1.9](https://docs.redhat.com/en/documentation/red_hat_developer_hub/1.9/html/authorization_in_red_hat_developer_hub/) — RBAC y políticas CSV
 - [Keycloak + FreeIPA LDAP federation](https://access.redhat.com/solutions/3010401)
 - [freeipa/freeipa-server](https://hub.docker.com/r/freeipa/freeipa-server) — imagen pública, sin suscripción
 - Guía operativa del lab: [`idm-lab/README.md`](./README.md)
