@@ -61,6 +61,7 @@ PY
 
 echo "Checking role permission matrix (from CSV)..."
 check_role_policy "role:default/rhdh-admin" "catalog.entity.create" "allow"
+check_role_policy "role:default/rhdh-admin" "adoption-insights.events.read" "allow"
 check_role_policy "role:default/rhdh-developer" "catalog.entity.create" "allow"
 
 VIEWER_POLICIES="$(
@@ -121,4 +122,4 @@ PY
 
 echo ""
 echo "All RBAC checks passed."
-echo "Manual: sign in as carol — Catalog Import should be restricted; as alice open ${RHDH_URL}/admin/rbac"
+echo "Manual: sign in as carol — Catalog Import should be restricted; as alice open ${RHDH_URL}/rbac"

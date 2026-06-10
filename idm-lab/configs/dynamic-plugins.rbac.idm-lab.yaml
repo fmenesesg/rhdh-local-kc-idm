@@ -8,17 +8,16 @@ plugins:
       dynamicPlugins:
         frontend:
           backstage-community.plugin-rbac:
-            mountPoints:
-              - mountPoint: admin.page.rbac/cards
-                module: RbacPlugin
-                importName: RbacPage
-                config:
-                  layout:
-                    gridColumn: "1 / -1"
-                    width: 100vw
-                  props:
-                    useHeader: false
+            appIcons:
+              - name: rbacIcon
+                importName: RbacIcon
             dynamicRoutes:
-              - path: /admin/rbac
-                module: RbacPlugin
+              - path: /rbac
                 importName: RbacPage
+                menuItem:
+                  icon: rbacIcon
+                  text: RBAC
+            menuItems:
+              rbac:
+                parent: default.admin
+                icon: rbacIcon
