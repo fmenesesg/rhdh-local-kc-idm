@@ -20,6 +20,7 @@ p, role:default/rhdh-admin, policy-entity, create, allow
 p, role:default/rhdh-admin, policy-entity, read, allow
 p, role:default/rhdh-admin, policy-entity, update, allow
 p, role:default/rhdh-admin, policy-entity, delete, allow
+p, role:default/rhdh-admin, adoption-insights.events.read, read, allow
 
 # --- rhdh-developer (group: rhdh-developers → bob) ---
 p, role:default/rhdh-developer, catalog-entity, read, allow

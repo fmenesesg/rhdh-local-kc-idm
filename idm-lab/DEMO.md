@@ -200,7 +200,7 @@ Políticas en `idm-lab/configs/rbac-policies.csv`:
 
 | Grupo IDM | Usuario demo | Rol RHDH | Permisos |
 |-----------|--------------|----------|----------|
-| `rhdh-admins` | alice | `rhdh-admin` | Catálogo completo + scaffolder + administración RBAC |
+| `rhdh-admins` | alice | `rhdh-admin` | Catálogo completo + scaffolder + RBAC + Adoption Insights |
 | `rhdh-developers` | bob | `rhdh-developer` | Lectura + registro en catálogo + scaffolder |
 | `rhdh-viewers` | carol | `rhdh-viewer` | Solo lectura |
 
@@ -265,7 +265,7 @@ Verifica:
 ```
 
 - **Auth:** OIDC + plugin LDAP (`ldapOrg`) + matching UUID.
-- **RBAC:** `permission.enabled`, `rbac-policies.csv`, UI en `/admin/rbac`.
+- **RBAC:** `permission.enabled`, `rbac-policies.csv`, UI en `/rbac` (menú **Administration → RBAC**).
 
 ### Paso 3 — Levantar RHDH integrado con el lab
 
@@ -285,7 +285,7 @@ Este script:
 **Administradora (alice)**
 
 1. Abre http://localhost:7007 → **Sign in with OIDC** → `alice` / `Secret123`
-2. Comprueba identidad en Settings y acceso a **Administration → RBAC** (`/admin/rbac`)
+2. Comprueba identidad en Settings y acceso a **Administration → RBAC** (`/rbac`)
 3. **Sign out** (Settings) — debe completar sin error 500
 
 **Desarrollador (bob)**
@@ -344,7 +344,7 @@ Comprueba RBAC:
 | Admin Keycloak | http://keycloak.lab.local:8180/admin | Realm `rhdh-lab`, federación LDAP, client `rhdh-local` |
 | RBAC developer | OIDC como `bob` | Catálogo + scaffolder; puede crear entidades |
 | RBAC viewer | OIDC como `carol` | Catálogo legible; registro/import restringido |
-| RBAC admin UI | OIDC como `alice` → `/admin/rbac` | Políticas y roles visibles |
+| RBAC admin UI | OIDC como `alice` → `/rbac` | Políticas y roles visibles |
 
 ---
 
